@@ -1,19 +1,43 @@
 
-name: Self Hosted Runner - Docker Deployment
+name: Build and Push Docker Image to ACR
 
 on:
   push:
     branches: ["main"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout source code
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # 2. Login to Azure Container Registry
+      - name: Login to ACR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.ACR_LOGIN_SERVER }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+
+      # 3. Build Docker image
       - name: Build Docker image
         run: |
           docker build -t todo:latest .
+
+      # 4. Tag Docker image for ACR
+      - name: Tag Docker image
+        run: |
+          docker tag todo:latest \
+            ${{ secrets.ACR_LOGIN_SERVER }}/todo:latest
+
+      # 5. Push Docker image to ACR
+      - name: Push Docker image to ACR
+        run: |
+          docker push ${{ secrets.ACR_LOGIN_SERVER }}/todo:latest
