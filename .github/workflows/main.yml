@@ -1,8 +1,9 @@
-name: Self Hosted Runner Test
+
+name: Self Hosted Runner - Docker Deployment
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   workflow_dispatch:
 
 jobs:
@@ -10,16 +11,59 @@ jobs:
     runs-on: [self-hosted, linux, x64, testiot]
 
     steps:
+      # 1. Checkout repository
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 2. Verify server
       - name: Check server
         run: |
           hostname
           whoami
-          uname -a
+          pwd
+          docker --version
+          docker info
 
-      - name: Check Node
+      # 3. Verify database connectivity
+      - name: Check PostgreSQL connectivity
         run: |
-          node --version
-          npm --version
+          timeout 5 bash -c '</dev/tcp/10.0.0.4/5432' \
+            && echo "PostgreSQL port is reachable" \
+            || { echo "PostgreSQL is unreachable"; exit 1; }
+      - name: Navigate to project
+        run: |
+          cd /home/ubuntu/new/ideabytes-website-main
+          pwd
+          ls -la
+          
+      # 4. Build Docker image
+      - name: Build Docker image
+        run: |
+          cd /home/ubuntu/new/ideabytes-website-main
+          docker build -t ideabytes-website:latest .
 
-      - name: Success
-        run: echo "Runner working successfully!"
+      # 5. Deploy Docker container
+      - name: Deploy container
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "DATABASE_URL secret is missing"
+            exit 1
+          fi
+
+          docker rm -f ideabytes-website 2>/dev/null || true
+
+          docker run -d \
+            --name ideabytes-website \
+            --restart unless-stopped \
+            -p 127.0.0.1:3000:3000 \
+            -e DATABASE_URL \
+            ideabytes-website:latest
+
+      # 6. Verify deployment
+      - name: Verify container
+        run: |
+          sleep 10
+          docker ps --filter name=ideabytes-website
+          docker inspect --format='{{.State.Status}}' ideabytes-website
